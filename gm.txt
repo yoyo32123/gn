@@ -1,0 +1,2241 @@
+import network
+import socket
+
+# ================= WIFI AP =================
+
+ap=network.WLAN(network.AP_IF)
+ap.active(True)
+
+ap.config(
+    essid="SPITTech",
+    password="spit@123",
+    authmode=network.AUTH_WPA_WPA2_PSK
+)
+
+while not ap.active():
+    pass
+
+print("ESP32 AP Started")
+print("Connect to:",ap.ifconfig()[0])
+
+# ================= ROUTES =================
+
+ROUTES={
+    "/":""" THERE ARE SEVERAL ROUTES @
+/cart | /nlsvm | /id3 | /kmeans | /lsvm | /reg | /rf | /xgb""",
+    "/cart":"""
+import math
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+
+# =====================================================
+# DATASET
+# =====================================================
+
+dataset = [
+
+    ["Strong", "Good", "High", "High", "Positive", "Yes"],
+    ["Strong", "Good", "Medium", "High", "Positive", "Yes"],
+    ["Strong", "Average", "High", "Medium", "Positive", "Yes"],
+    ["Strong", "Average", "Medium", "Medium", "Neutral", "Yes"],
+    ["Strong", "Poor", "High", "High", "Neutral", "Yes"],
+
+    ["Medium", "Good", "High", "High", "Positive", "Yes"],
+    ["Medium", "Good", "Medium", "Medium", "Neutral", "Yes"],
+    ["Medium", "Average", "High", "Medium", "Positive", "Yes"],
+
+    ["Medium", "Average", "Medium", "Medium", "Neutral", "No"],
+    ["Medium", "Poor", "Low", "Low", "Negative", "No"],
+
+    ["Weak", "Good", "High", "Medium", "Neutral", "No"],
+    ["Weak", "Average", "Medium", "Low", "Negative", "No"],
+    ["Weak", "Average", "Low", "Low", "Negative", "No"],
+    ["Weak", "Poor", "Medium", "Low", "Negative", "No"],
+    ["Weak", "Poor", "Low", "Low", "Negative", "No"],
+
+    ["Medium", "Poor", "Medium", "Low", "Neutral", "No"],
+    ["Strong", "Good", "Low", "Medium", "Positive", "Yes"],
+    ["Strong", "Average", "Low", "Medium", "Neutral", "Yes"],
+    ["Medium", "Good", "Low", "Medium", "Positive", "Yes"],
+    ["Weak", "Good", "Medium", "Medium", "Neutral", "No"]
+]
+
+attributes = [
+    "PartyStrength",
+    "PublicImage",
+    "CampaignFunding",
+    "LocalSupport",
+    "MediaCoverage"
+]
+
+# =====================================================
+# GINI INDEX
+# =====================================================
+
+def gini(data):
+
+    labels = [row[-1] for row in data]
+
+    total = len(labels)
+
+    counts = {}
+
+    for label in labels:
+
+        counts[label] = counts.get(label, 0) + 1
+
+    gini_value = 1
+
+    for count in counts.values():
+
+        p = count / total
+
+        gini_value -= p ** 2
+
+    return gini_value
+
+# =====================================================
+# GINI GAIN
+# =====================================================
+
+def gini_gain(data, attr_index):
+
+    total_gini = gini(data)
+
+    total_rows = len(data)
+
+    groups = {}
+
+    # Split data based on attribute
+    for row in data:
+
+        key = row[attr_index]
+
+        if key not in groups:
+            groups[key] = []
+
+        groups[key].append(row)
+
+    weighted_gini = 0
+
+    for subset in groups.values():
+
+        weighted_gini += (
+            len(subset) / total_rows
+        ) * gini(subset)
+
+    gain = total_gini - weighted_gini
+
+    return gain
+
+# =====================================================
+# BEST ATTRIBUTE
+# =====================================================
+
+def best_attribute(data, attributes):
+
+    gains = []
+
+    print("\nGini Gain:")
+
+    for i in range(len(attributes)):
+
+        gain = gini_gain(data, i)
+
+        gains.append(gain)
+
+        print(attributes[i], ":", round(gain, 4))
+
+    best_index = gains.index(max(gains))
+
+    print("Selected Attribute:",
+          attributes[best_index])
+
+    return best_index
+
+# =====================================================
+# MAJORITY CLASS
+# =====================================================
+
+def majority_class(data):
+
+    labels = [row[-1] for row in data]
+
+    return max(set(labels), key=labels.count)
+
+# =====================================================
+# BUILD TREE
+# =====================================================
+
+def build_tree(data, attributes):
+
+    labels = [row[-1] for row in data]
+
+    # PURE NODE
+    if labels.count(labels[0]) == len(labels):
+
+        return labels[0]
+
+    # NO ATTRIBUTES LEFT
+    if len(attributes) == 0:
+
+        return majority_class(data)
+
+    # BEST ATTRIBUTE
+    best_index = best_attribute(data, attributes)
+
+    best_attr = attributes[best_index]
+
+    tree = {best_attr: {}}
+
+    values = set(row[best_index] for row in data)
+
+    # CREATE SUBTREES
+    for value in values:
+
+        subset = [
+            row for row in data
+            if row[best_index] == value
+        ]
+
+        # REMOVE USED ATTRIBUTE
+        reduced_data = [
+
+            row[:best_index] +
+            row[best_index + 1:]
+
+            for row in subset
+        ]
+
+        new_attributes = (
+            attributes[:best_index]
+            + attributes[best_index + 1:]
+        )
+
+        subtree = build_tree(
+            reduced_data,
+            new_attributes
+        )
+
+        tree[best_attr][value] = subtree
+
+    return tree
+
+# =====================================================
+# PRINT TREE
+# =====================================================
+
+def print_tree(tree, indent=""):
+
+    if not isinstance(tree, dict):
+
+        print(indent + "->", tree)
+
+        return
+
+    root = next(iter(tree))
+
+    print(indent + root)
+
+    for value, subtree in tree[root].items():
+
+        print(indent + "|--", value)
+
+        print_tree(subtree, indent + "   ")
+
+# =====================================================
+# CLASSIFICATION
+# =====================================================
+
+def classify(tree, attributes, sample):
+
+    # LEAF NODE
+    if not isinstance(tree, dict):
+
+        return tree
+
+    root = next(iter(tree))
+
+    attr_index = attributes.index(root)
+
+    value = sample[attr_index]
+
+    subtree = tree[root].get(value)
+
+    if subtree is None:
+
+        return "Unknown"
+
+    # REMOVE USED ATTRIBUTE
+    new_sample = (
+        sample[:attr_index]
+        + sample[attr_index + 1:]
+    )
+
+    new_attributes = (
+        attributes[:attr_index]
+        + attributes[attr_index + 1:]
+    )
+
+    return classify(
+        subtree,
+        new_attributes,
+        new_sample
+    )
+
+# =====================================================
+# BUILD TREE
+# =====================================================
+
+decision_tree = build_tree(
+    dataset,
+    attributes
+)
+
+print("\nCART DECISION TREE\n")
+
+print_tree(decision_tree)
+
+# =====================================================
+# EVALUATION
+# =====================================================
+
+y_true = [row[-1] for row in dataset]
+
+y_pred = []
+
+for row in dataset:
+
+    sample = row[:-1]
+
+    prediction = classify(
+        decision_tree,
+        attributes,
+        sample
+    )
+
+    y_pred.append(prediction)
+
+print("\nEVALUATION METRICS\n")
+
+print("Accuracy :",
+      accuracy_score(y_true, y_pred))
+
+print("Precision:",
+      precision_score(
+          y_true,
+          y_pred,
+          pos_label="Yes"
+      ))
+
+print("Recall   :",
+      recall_score(
+          y_true,
+          y_pred,
+          pos_label="Yes"
+      ))
+
+print("F1 Score :",
+      f1_score(
+          y_true,
+          y_pred,
+          pos_label="Yes"
+      ))
+
+print("\nConfusion Matrix")
+
+print(confusion_matrix(y_true, y_pred))
+
+print("\nClassification Report")
+
+print(classification_report(y_true, y_pred))
+
+# =====================================================
+# TEST NEW SAMPLE
+# =====================================================
+
+new_candidate = [
+
+    "Medium",
+    "Good",
+    "Medium",
+    "Medium",
+    "Positive"
+]
+
+result = classify(
+    decision_tree,
+    attributes,
+    new_candidate
+)
+
+print("\nPrediction:", result)
+""",
+    
+    "/nlsvm":"""
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+
+# =====================================================
+# CREATE NONLINEAR DATASET
+# =====================================================
+
+np.random.seed(1)
+
+n = 120
+
+# INNER CIRCLE
+r1 = np.random.randn(n) * 0.4 + 1.2
+
+theta1 = np.random.rand(n) * 2 * np.pi
+
+X1 = np.c_[
+    r1 * np.cos(theta1),
+    r1 * np.sin(theta1)
+]
+
+# OUTER CIRCLE
+r2 = np.random.randn(n) * 0.4 + 2.5
+
+theta2 = np.random.rand(n) * 2 * np.pi
+
+X2 = np.c_[
+    r2 * np.cos(theta2),
+    r2 * np.sin(theta2)
+]
+
+# COMBINE DATA
+X = np.vstack((X1, X2))
+
+# ADD NOISE
+X += np.random.normal(0, 0.2, X.shape)
+
+# LABELS
+y = np.hstack((
+    np.ones(n),
+    -np.ones(n)
+))
+
+# SHUFFLE DATA
+indices = np.random.permutation(len(X))
+
+X = X[indices]
+
+y = y[indices]
+
+# TRAIN TEST SPLIT
+split = int(0.75 * len(X))
+
+X_train = X[:split]
+
+X_test = X[split:]
+
+y_train = y[:split]
+
+y_test = y[split:]
+
+# =====================================================
+# RBF KERNEL
+# =====================================================
+
+def rbf_kernel(x1, x2, gamma=0.7):
+
+    distance = np.linalg.norm(x1 - x2) ** 2
+
+    return np.exp(-gamma * distance)
+
+# =====================================================
+# KERNEL SVM
+# =====================================================
+
+class KernelSVM:
+
+    def __init__(self,
+                 epochs=8,
+                 gamma=0.7):
+
+        self.epochs = epochs
+
+        self.gamma = gamma
+
+    # TRAIN MODEL
+    def fit(self, X, y):
+
+        self.X = X
+
+        self.y = y
+
+        self.alpha = np.zeros(len(X))
+
+        for _ in range(self.epochs):
+
+            for i in range(len(X)):
+
+                s = 0
+
+                for j in range(len(X)):
+
+                    s += (
+                        self.alpha[j]
+                        * y[j]
+                        * rbf_kernel(
+                            X[j],
+                            X[i],
+                            self.gamma
+                        )
+                    )
+
+                # Update alpha if misclassified
+                if y[i] * s <= 0:
+
+                    self.alpha[i] += 1
+
+    # PREDICTION
+    def predict(self, X):
+
+        predictions = []
+
+        for x in X:
+
+            s = 0
+
+            for i in range(len(self.X)):
+
+                s += (
+                    self.alpha[i]
+                    * self.y[i]
+                    * rbf_kernel(
+                        self.X[i],
+                        x,
+                        self.gamma
+                    )
+                )
+
+            predictions.append(np.sign(s))
+
+        return np.array(predictions)
+
+# =====================================================
+# TRAIN MODEL
+# =====================================================
+
+model = KernelSVM()
+
+model.fit(X_train, y_train)
+
+# Predictions
+y_pred = model.predict(X_test)
+
+# =====================================================
+# EVALUATION METRICS
+# =====================================================
+
+print("\nEVALUATION METRICS\n")
+
+print("Accuracy :",
+      accuracy_score(y_test, y_pred))
+
+print("Precision:",
+      precision_score(y_test, y_pred))
+
+print("Recall   :",
+      recall_score(y_test, y_pred))
+
+print("F1 Score :",
+      f1_score(y_test, y_pred))
+
+print("\nConfusion Matrix")
+
+print(confusion_matrix(y_test, y_pred))
+
+print("\nClassification Report")
+
+print(classification_report(y_test, y_pred))
+
+# =====================================================
+# PLOT DECISION BOUNDARY
+# =====================================================
+
+x_min = X[:, 0].min() - 1
+x_max = X[:, 0].max() + 1
+
+y_min = X[:, 1].min() - 1
+y_max = X[:, 1].max() + 1
+
+# Smaller grid for faster plotting
+xx, yy = np.meshgrid(
+
+    np.linspace(x_min, x_max, 80),
+
+    np.linspace(y_min, y_max, 80)
+)
+
+grid = np.c_[
+
+    xx.ravel(),
+
+    yy.ravel()
+]
+
+# Predict grid points
+Z = model.predict(grid)
+
+Z = Z.reshape(xx.shape)
+
+# Plot
+plt.figure(figsize=(7,6))
+
+plt.contourf(xx, yy, Z, alpha=0.3)
+
+plt.scatter(
+    X[:,0],
+    X[:,1],
+    c=y,
+    cmap="bwr"
+)
+
+plt.title("Nonlinear SVM using RBF Kernel")
+
+plt.xlabel("Feature 1")
+
+plt.ylabel("Feature 2")
+
+plt.show()
+""",
+    
+    "/id3":"""
+import math
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+# =====================================================
+# DATASET
+# =====================================================
+
+dataset = [
+    ["Strong", "Good", "High", "High", "Positive", "Yes"],
+    ["Strong", "Good", "Medium", "High", "Positive", "Yes"],
+    ["Strong", "Average", "High", "Medium", "Positive", "Yes"],
+    ["Strong", "Average", "Medium", "Medium", "Neutral", "Yes"],
+    ["Strong", "Poor", "High", "High", "Neutral", "Yes"],
+
+    ["Medium", "Good", "High", "High", "Positive", "Yes"],
+    ["Medium", "Good", "Medium", "Medium", "Neutral", "Yes"],
+    ["Medium", "Average", "High", "Medium", "Positive", "Yes"],
+
+    ["Medium", "Average", "Medium", "Medium", "Neutral", "No"],
+    ["Medium", "Poor", "Low", "Low", "Negative", "No"],
+
+    ["Weak", "Good", "High", "Medium", "Neutral", "No"],
+    ["Weak", "Average", "Medium", "Low", "Negative", "No"],
+    ["Weak", "Average", "Low", "Low", "Negative", "No"],
+    ["Weak", "Poor", "Medium", "Low", "Negative", "No"],
+    ["Weak", "Poor", "Low", "Low", "Negative", "No"],
+
+    ["Medium", "Poor", "Medium", "Low", "Neutral", "No"],
+    ["Strong", "Good", "Low", "Medium", "Positive", "Yes"],
+    ["Strong", "Average", "Low", "Medium", "Neutral", "Yes"],
+    ["Medium", "Good", "Low", "Medium", "Positive", "Yes"],
+    ["Weak", "Good", "Medium", "Medium", "Neutral", "No"]
+]
+
+attributes = [
+    "PartyStrength",
+    "PublicImage",
+    "CampaignFunding",
+    "LocalSupport",
+    "MediaCoverage"
+]
+
+# =====================================================
+# ENTROPY
+# =====================================================
+
+def entropy(data):
+
+    labels = [row[-1] for row in data]
+
+    total = len(labels)
+
+    counts = {}
+
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+
+    ent = 0
+
+    for count in counts.values():
+        p = count / total
+        ent -= p * math.log2(p)
+
+    return ent
+
+# =====================================================
+# INFORMATION GAIN
+# =====================================================
+
+def information_gain(data, attr_index):
+
+    total_entropy = entropy(data)
+
+    total_rows = len(data)
+
+    groups = {}
+
+    for row in data:
+
+        key = row[attr_index]
+
+        if key not in groups:
+            groups[key] = []
+
+        groups[key].append(row)
+
+    weighted_entropy = 0
+
+    for subset in groups.values():
+
+        weighted_entropy += (
+            len(subset) / total_rows
+        ) * entropy(subset)
+
+    gain = total_entropy - weighted_entropy
+
+    return gain
+
+# =====================================================
+# BEST ATTRIBUTE SELECTION
+# =====================================================
+
+def best_attribute(data, attributes):
+
+    gains = []
+
+    print("\nInformation Gain:")
+
+    for i in range(len(attributes)):
+
+        gain = information_gain(data, i)
+
+        gains.append(gain)
+
+        print(attributes[i], ":", round(gain, 4))
+
+    best_index = gains.index(max(gains))
+
+    print("Selected Attribute:", attributes[best_index])
+
+    return best_index
+
+# =====================================================
+# MAJORITY CLASS
+# =====================================================
+
+def majority_class(data):
+
+    labels = [row[-1] for row in data]
+
+    return max(set(labels), key=labels.count)
+
+# =====================================================
+# BUILD DECISION TREE
+# =====================================================
+
+def build_tree(data, attributes, depth=0):
+
+    labels = [row[-1] for row in data]
+
+    # PURE NODE
+    if labels.count(labels[0]) == len(labels):
+
+        return labels[0]
+
+    # NO ATTRIBUTES LEFT
+    if len(attributes) == 0:
+
+        return majority_class(data)
+
+    # FIND BEST ATTRIBUTE
+    best_index = best_attribute(data, attributes)
+
+    best_attr = attributes[best_index]
+
+    tree = {best_attr: {}}
+
+    values = set(row[best_index] for row in data)
+
+    for value in values:
+
+        subset = [
+            row for row in data
+            if row[best_index] == value
+        ]
+
+        # REMOVE USED ATTRIBUTE
+        reduced_data = [
+            row[:best_index] + row[best_index + 1:]
+            for row in subset
+        ]
+
+        new_attributes = (
+            attributes[:best_index]
+            + attributes[best_index + 1:]
+        )
+
+        subtree = build_tree(
+            reduced_data,
+            new_attributes,
+            depth + 1
+        )
+
+        tree[best_attr][value] = subtree
+
+    return tree
+
+# =====================================================
+# PRINT TREE
+# =====================================================
+
+def print_tree(tree, indent=""):
+
+    if not isinstance(tree, dict):
+
+        print(indent + "->", tree)
+
+        return
+
+    root = next(iter(tree))
+
+    print(indent + root)
+
+    for value, subtree in tree[root].items():
+
+        print(indent + "|--", value)
+
+        print_tree(subtree, indent + "   ")
+
+# =====================================================
+# CLASSIFICATION
+# =====================================================
+
+def classify(tree, attributes, sample):
+
+    # LEAF NODE
+    if not isinstance(tree, dict):
+
+        return tree
+
+    root = next(iter(tree))
+
+    attr_index = attributes.index(root)
+
+    value = sample[attr_index]
+
+    subtree = tree[root].get(value)
+
+    if subtree is None:
+
+        return "Unknown"
+
+    # REMOVE USED ATTRIBUTE
+    new_sample = (
+        sample[:attr_index]
+        + sample[attr_index + 1:]
+    )
+
+    new_attributes = (
+        attributes[:attr_index]
+        + attributes[attr_index + 1:]
+    )
+
+    return classify(subtree, new_attributes, new_sample)
+
+# =====================================================
+# BUILD TREE
+# =====================================================
+
+decision_tree = build_tree(dataset, attributes)
+# =====================================================
+# MODEL EVALUATION
+# =====================================================
+
+# Actual labels
+y_true = [row[-1] for row in dataset]
+
+# Predicted labels
+y_pred = []
+
+for row in dataset:
+
+    sample = row[:-1]
+
+    prediction = classify(
+        decision_tree,
+        attributes,
+        sample
+    )
+
+    y_pred.append(prediction)
+
+print("\nEVALUATION METRICS\n")
+
+print("Accuracy :", accuracy_score(y_true, y_pred))
+
+print("Precision:",
+      precision_score(y_true, y_pred, pos_label="Yes"))
+
+print("Recall   :",
+      recall_score(y_true, y_pred, pos_label="Yes"))
+
+print("F1 Score :",
+      f1_score(y_true, y_pred, pos_label="Yes"))
+
+print("\nConfusion Matrix")
+
+print(confusion_matrix(y_true, y_pred))
+
+print("\nClassification Report")
+
+print(classification_report(y_true, y_pred))
+
+print("\nDECISION TREE:\n")
+
+print_tree(decision_tree)
+
+# =====================================================
+# TEST NEW SAMPLE
+# =====================================================
+
+new_candidate = [
+    "Medium",
+    "Good",
+    "Medium",
+    "Medium",
+    "Positive"
+]
+
+result = classify(
+    decision_tree,
+    attributes,
+    new_candidate
+)
+
+print("\nPrediction:", result)
+""",
+    
+    "/kmeans":"""
+
+
+Skip to content
+Using Sardar Patel Institute of Technology Mail with screen readers
+
+1 of 3,160
+ml exp
+Inbox
+
+Yogita Aher <yogita.aher23@spit.ac.in>
+Attachments
+11:09 AM (1 hour ago)
+to me
+
+
+ 8 Attachments
+  •  Scanned by Gmail
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+from sklearn.metrics import silhouette_score
+
+# =====================================================
+# CREATE DATASET
+# =====================================================
+
+data = {
+
+    # CURRENT FEATURES
+    "Feature1": [
+        2,3,3,5,6,7,8,2,1,4,
+        6,7,9,10,11,12,11,10,
+        12,13,25,24,26,27
+    ],
+
+    "Feature2": [
+        3,4,5,6,7,8,9,2,1,3,
+        6,7,8,9,10,11,12,11,
+        13,14,25,26,24,27
+    ]
+
+    # =================================================
+    # IF YOU WANT MORE FEATURES:
+    # ADD THEM LIKE THIS
+    # =================================================
+
+    # "Feature3": [...],
+    # "Feature4": [...],
+    # "Feature5": [...]
+
+    # IMPORTANT:
+    # All features must have same number of rows
+}
+
+df = pd.DataFrame(data)
+
+# Convert dataframe to numpy array
+X = df.values
+
+# =====================================================
+# NUMBER OF CLUSTERS
+# =====================================================
+
+k = 3
+
+# =====================================================
+# INITIALIZE CENTROIDS
+# =====================================================
+
+np.random.seed(42)
+
+random_indices = np.random.choice(
+    len(X),
+    k,
+    replace=False
+)
+
+# Centroids automatically adjust
+# based on number of features
+
+centroids = X[random_indices]
+
+# =====================================================
+# K-MEANS ALGORITHM
+# =====================================================
+
+for iteration in range(100):
+
+    clusters = []
+
+    # -------------------------------------------------
+    # ASSIGN EACH POINT TO NEAREST CENTROID
+    # -------------------------------------------------
+
+    for point in X:
+
+        # Euclidean distance works for:
+        # 2 features
+        # 3 features
+        # 10 features
+        # etc.
+
+        distances = [
+
+            np.linalg.norm(point - centroid)
+
+            for centroid in centroids
+        ]
+        ''' manhattan
+        distances = [
+
+    np.sum(np.abs(point - centroid))
+
+    for centroid in centroids
+]'''
+        cluster = np.argmin(distances)
+
+        clusters.append(cluster)
+
+    clusters = np.array(clusters)
+
+    # -------------------------------------------------
+    # UPDATE CENTROIDS
+    # -------------------------------------------------
+
+    new_centroids = []
+
+    for i in range(k):
+
+        points = X[clusters == i]
+
+        centroid = points.mean(axis=0)
+
+        new_centroids.append(centroid)
+
+    new_centroids = np.array(new_centroids)
+
+    # -------------------------------------------------
+    # STOP IF CENTROIDS CONVERGE
+    # -------------------------------------------------
+
+    if np.allclose(centroids, new_centroids):
+
+        break
+
+    centroids = new_centroids
+
+# =====================================================
+# ADD CLUSTER LABELS
+# =====================================================
+
+df["Cluster"] = clusters
+
+print(df)
+
+# =====================================================
+# EVALUATION METRICS
+# =====================================================
+
+# WCSS / INERTIA
+wcss = 0
+
+for i in range(k):
+
+    points = X[clusters == i]
+
+    wcss += np.sum(
+        (points - centroids[i]) ** 2
+    )
+
+# SILHOUETTE SCORE
+silhouette = silhouette_score(X, clusters)
+
+print("\nEVALUATION METRICS\n")
+
+print("WCSS / Inertia:",
+      round(wcss, 3))
+
+print("Silhouette Score:",
+      round(silhouette, 3))
+
+# =====================================================
+# VISUALIZATION
+# =====================================================
+
+# IMPORTANT:
+# Visualization below works properly only
+# when dataset has 2 FEATURES
+
+if X.shape[1] == 2:
+
+    colors = ["red", "blue", "green"]
+
+    plt.figure(figsize=(7,6))
+
+    for i in range(k):
+
+        points = df[df["Cluster"] == i]
+
+        plt.scatter(
+            points["Feature1"],
+            points["Feature2"],
+            c=colors[i],
+            label=f"Cluster {i}"
+        )
+
+    # Plot centroids
+    plt.scatter(
+
+        centroids[:, 0],
+        centroids[:, 1],
+
+        s=250,
+        c="black",
+
+        marker="X",
+
+        label="Centroids"
+    )
+
+    plt.title("K-Means Clustering")
+
+    plt.xlabel("Feature1")
+
+    plt.ylabel("Feature2")
+
+    plt.legend()
+
+    plt.show()
+
+else:
+
+    print(
+        "\nVisualization skipped "
+        "because features > 2"
+    )
+""",
+    
+    "/lsvm":"""
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+
+# =====================================================
+# CREATE DATASET
+# =====================================================
+
+np.random.seed(42)
+
+# Class +1
+X1 = np.random.randn(100, 2) + [2, 2]
+
+# Class -1
+X2 = np.random.randn(100, 2) + [-2, -2]
+
+# Combine data
+X = np.vstack((X1, X2))
+
+# Labels
+y = np.hstack((np.ones(100), -np.ones(100)))
+
+# Add small noise
+X += np.random.uniform(-0.5, 0.5, X.shape)
+
+# Shuffle data
+indices = np.random.permutation(len(X))
+
+X = X[indices]
+y = y[indices]
+
+# Train-Test Split
+split = int(0.75 * len(X))
+
+X_train = X[:split]
+X_test = X[split:]
+
+y_train = y[:split]
+y_test = y[split:]
+
+# =====================================================
+# SVM CLASS
+# =====================================================
+
+class SVM:
+
+    def __init__(self,
+                 learning_rate=0.001,
+                 lambda_param=0.01,
+                 epochs=3000):
+
+        self.lr = learning_rate
+        self.lambda_param = lambda_param
+        self.epochs = epochs
+
+    # TRAIN MODEL
+    def fit(self, X, y):
+
+        n_samples, n_features = X.shape
+
+        # Initialize weights and bias
+        self.w = np.zeros(n_features)
+
+        self.b = 0
+
+        # Gradient Descent
+        for _ in range(self.epochs):
+
+            for i, x_i in enumerate(X):
+
+                # SVM Condition
+                condition = y[i] * (
+                    np.dot(x_i, self.w) + self.b
+                ) >= 1
+
+                # Correct classification
+                if condition:
+
+                    dw = 2 * self.lambda_param * self.w
+
+                    db = 0
+
+                # Misclassified
+                else:
+
+                    dw = (
+                        2 * self.lambda_param * self.w
+                        - y[i] * x_i
+                    )
+
+                    db = -y[i]
+
+                # Update weights
+                self.w -= self.lr * dw
+
+                self.b -= self.lr * db
+
+    # PREDICTION
+    def predict(self, X):
+
+        linear_output = np.dot(X, self.w) + self.b
+
+        return np.sign(linear_output)
+
+# =====================================================
+# TRAIN MODEL
+# =====================================================
+
+model = SVM()
+
+model.fit(X_train, y_train)
+
+# Predictions
+y_pred = model.predict(X_test)
+
+# =====================================================
+# EVALUATION METRICS
+# =====================================================
+
+print("\nEVALUATION METRICS\n")
+
+print("Accuracy :",
+      accuracy_score(y_test, y_pred))
+
+print("Precision:",
+      precision_score(y_test, y_pred))
+
+print("Recall   :",
+      recall_score(y_test, y_pred))
+
+print("F1 Score :",
+      f1_score(y_test, y_pred))
+
+print("\nConfusion Matrix")
+
+print(confusion_matrix(y_test, y_pred))
+
+print("\nClassification Report")
+
+print(classification_report(y_test, y_pred))
+
+# =====================================================
+# PLOT HYPERPLANE
+# =====================================================
+
+def plot_svm():
+
+    plt.figure(figsize=(7, 6))
+
+    # Plot points
+    plt.scatter(
+        X_train[:, 0],
+        X_train[:, 1],
+        c=y_train,
+        cmap="bwr"
+    )
+
+    # X-axis values
+    x1 = np.linspace(
+        np.min(X[:, 0]),
+        np.max(X[:, 0]),
+        100
+    )
+
+    # Decision boundary
+    x2 = -(model.w[0] * x1 + model.b) / model.w[1]
+
+    # Margin lines
+    x2_positive = (
+        -(model.w[0] * x1 + model.b - 1)
+        / model.w[1]
+    )
+
+    x2_negative = (
+        -(model.w[0] * x1 + model.b + 1)
+        / model.w[1]
+    )
+
+    # Plot lines
+    plt.plot(x1, x2, "y--", label="Decision Boundary")
+
+    plt.plot(x1, x2_positive, "k")
+
+    plt.plot(x1, x2_negative, "k")
+
+    plt.title("Linear SVM from Scratch")
+
+    plt.xlabel("Feature 1")
+
+    plt.ylabel("Feature 2")
+
+    plt.legend()
+
+    plt.show()
+
+plot_svm()
+""",
+    
+    "/reg":"""
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    roc_curve,
+    auc,
+    precision_recall_curve
+)
+
+# ======================================================
+# LOGISTIC REGRESSION FOR CLASSIFICATION
+# ======================================================
+
+print("LOGISTIC REGRESSION FOR CLASSIFICATION")
+
+# Dataset
+x = np.array([1, 2, 3, 4, 5, 6])
+y = np.array([0, 0, 0, 1, 1, 1])
+
+# Parameters
+b0 = 0
+b1 = 0
+learning_rate = 0.1
+epochs = 1000
+
+# Sigmoid Function
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+# Training using Gradient Descent
+for epoch in range(epochs):
+
+    z = b0 + b1 * x
+    y_prob = sigmoid(z)
+
+    # Gradients
+    db0 = np.mean(y_prob - y)
+    db1 = np.mean((y_prob - y) * x)
+
+    # Update weights
+    b0 -= learning_rate * db0
+    b1 -= learning_rate * db1
+
+# Predictions
+y_prob = sigmoid(b0 + b1 * x)
+
+y_pred = np.array([1 if p >= 0.5 else 0 for p in y_prob])
+
+# Metrics
+print("\nClassification Metrics")
+print("Accuracy :", accuracy_score(y, y_pred))
+print("Precision:", precision_score(y, y_pred))
+print("Recall   :", recall_score(y, y_pred))
+print("F1 Score :", f1_score(y, y_pred))
+
+# Confusion Matrix
+print("\nConfusion Matrix")
+print(confusion_matrix(y, y_pred))
+
+# ======================================================
+# ROC CURVE
+# ======================================================
+
+fpr, tpr, thresholds = roc_curve(y, y_prob)
+roc_auc = auc(fpr, tpr)
+
+print("\nROC-AUC Score:", roc_auc)
+
+plt.figure(figsize=(6,5))
+plt.plot(fpr, tpr, label=f"AUC = {roc_auc:.2f}")
+plt.plot([0,1], [0,1], linestyle='--')
+
+plt.xlabel("False Positive Rate")
+plt.ylabel("True Positive Rate")
+plt.title("ROC Curve")
+plt.legend()
+
+plt.show()
+
+# ======================================================
+# PRECISION-RECALL CURVE
+# ======================================================
+
+precision, recall, thresholds = precision_recall_curve(y, y_prob)
+
+plt.figure(figsize=(6,5))
+plt.plot(recall, precision)
+
+plt.xlabel("Recall")
+plt.ylabel("Precision")
+plt.title("Precision-Recall Curve")
+
+plt.show()
+
+# ======================================================
+# NEW SAMPLE PREDICTION
+# ======================================================
+
+new_x = 7
+
+new_prob = sigmoid(b0 + b1 * new_x)
+
+new_class = 1 if new_prob >= 0.5 else 0
+
+print("\nNew Sample Prediction")
+print("Input:", new_x)
+print("Probability:", new_prob)
+print("Predicted Class:", new_class)
+
+# ======================================================
+# LINEAR REGRESSION FOR PREDICTION
+# ======================================================
+
+print("\n\nLINEAR REGRESSION FOR PREDICTION")
+
+# Dataset
+x = np.array([1, 2, 3, 4, 5, 6])
+y = np.array([45, 50, 55, 65, 70, 75])
+
+# Mean
+x_mean = np.mean(x)
+y_mean = np.mean(y)
+
+# Slope and Intercept
+b1 = np.sum((x - x_mean) * (y - y_mean)) / np.sum((x - x_mean) ** 2)
+
+b0 = y_mean - b1 * x_mean
+
+print("\nIntercept (b0):", b0)
+print("Slope (b1):", b1)
+
+# Equation
+print(f"Equation: y = {b0:.2f} + {b1:.2f}x")
+
+# Predictions
+y_pred = b0 + b1 * x
+
+print("\nActual Values   :", y)
+print("Predicted Values:", y_pred)
+
+# Residuals
+residuals = y - y_pred
+
+# Metrics
+mse = np.mean(residuals ** 2)
+
+rmse = np.sqrt(mse)
+
+ss_total = np.sum((y - y_mean) ** 2)
+
+ss_residual = np.sum(residuals ** 2)
+
+r2 = 1 - (ss_residual / ss_total)
+
+print("\nRegression Metrics")
+print("MSE :", mse)
+print("RMSE:", rmse)
+print("R2 Score:", r2)
+
+# New Prediction
+new_x = 7
+
+new_prediction = b0 + b1 * new_x
+
+print("\nPrediction for", new_x, "hours studied:", new_prediction)
+""",
+    
+    "/rf":"""
+import random
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+
+# =====================================================
+# DATASET
+# =====================================================
+
+dataset = [
+
+    ["Strong", "Good", "High", "High", "Positive", "Yes"],
+    ["Strong", "Good", "Medium", "High", "Positive", "Yes"],
+    ["Strong", "Average", "High", "Medium", "Positive", "Yes"],
+    ["Strong", "Average", "Medium", "Medium", "Neutral", "Yes"],
+    ["Strong", "Poor", "High", "High", "Neutral", "Yes"],
+
+    ["Medium", "Good", "High", "High", "Positive", "Yes"],
+    ["Medium", "Good", "Medium", "Medium", "Neutral", "Yes"],
+    ["Medium", "Average", "High", "Medium", "Positive", "Yes"],
+
+    ["Medium", "Average", "Medium", "Medium", "Neutral", "No"],
+    ["Medium", "Poor", "Low", "Low", "Negative", "No"],
+
+    ["Weak", "Good", "High", "Medium", "Neutral", "No"],
+    ["Weak", "Average", "Medium", "Low", "Negative", "No"],
+    ["Weak", "Average", "Low", "Low", "Negative", "No"],
+    ["Weak", "Poor", "Medium", "Low", "Negative", "No"],
+    ["Weak", "Poor", "Low", "Low", "Negative", "No"],
+
+    ["Medium", "Poor", "Medium", "Low", "Neutral", "No"],
+    ["Strong", "Good", "Low", "Medium", "Positive", "Yes"],
+    ["Strong", "Average", "Low", "Medium", "Neutral", "Yes"],
+    ["Medium", "Good", "Low", "Medium", "Positive", "Yes"],
+    ["Weak", "Good", "Medium", "Medium", "Neutral", "No"]
+]
+
+attributes = [
+    "PartyStrength",
+    "PublicImage",
+    "CampaignFunding",
+    "LocalSupport",
+    "MediaCoverage"
+]
+
+# =====================================================
+# GINI INDEX
+# =====================================================
+
+def gini(data):
+
+    labels = [row[-1] for row in data]
+
+    total = len(labels)
+
+    counts = {}
+
+    for label in labels:
+
+        counts[label] = counts.get(label, 0) + 1
+
+    gini_value = 1
+
+    for count in counts.values():
+
+        p = count / total
+
+        gini_value -= p ** 2
+
+    return gini_value
+
+# =====================================================
+# BEST ATTRIBUTE
+# =====================================================
+
+def best_attribute(data, attributes):
+
+    best_gain = -1
+
+    best_index = 0
+
+    total_gini = gini(data)
+
+    for i in range(len(attributes)):
+
+        groups = {}
+
+        for row in data:
+
+            key = row[i]
+
+            if key not in groups:
+                groups[key] = []
+
+            groups[key].append(row)
+
+        weighted_gini = 0
+
+        for subset in groups.values():
+
+            weighted_gini += (
+                len(subset) / len(data)
+            ) * gini(subset)
+
+        gain = total_gini - weighted_gini
+
+        if gain > best_gain:
+
+            best_gain = gain
+
+            best_index = i
+
+    return best_index
+
+# =====================================================
+# MAJORITY CLASS
+# =====================================================
+
+def majority_class(data):
+
+    labels = [row[-1] for row in data]
+
+    return max(set(labels), key=labels.count)
+
+# =====================================================
+# BUILD DECISION TREE
+# =====================================================
+
+def build_tree(data, attributes):
+
+    labels = [row[-1] for row in data]
+
+    # PURE NODE
+    if labels.count(labels[0]) == len(labels):
+
+        return labels[0]
+
+    # NO ATTRIBUTES LEFT
+    if len(attributes) == 0:
+
+        return majority_class(data)
+
+    # BEST ATTRIBUTE
+    best_index = best_attribute(data, attributes)
+
+    best_attr = attributes[best_index]
+
+    tree = {best_attr: {}}
+
+    values = set(row[best_index] for row in data)
+
+    for value in values:
+
+        subset = [
+            row for row in data
+            if row[best_index] == value
+        ]
+
+        reduced_data = [
+
+            row[:best_index] +
+            row[best_index + 1:]
+
+            for row in subset
+        ]
+
+        new_attributes = (
+            attributes[:best_index]
+            + attributes[best_index + 1:]
+        )
+
+        subtree = build_tree(
+            reduced_data,
+            new_attributes
+        )
+
+        tree[best_attr][value] = subtree
+
+    return tree
+
+# =====================================================
+# CLASSIFY SAMPLE
+# =====================================================
+
+def classify(tree, attributes, sample):
+
+    # LEAF NODE
+    if not isinstance(tree, dict):
+
+        return tree
+
+    root = next(iter(tree))
+
+    attr_index = attributes.index(root)
+
+    value = sample[attr_index]
+
+    subtree = tree[root].get(value)
+
+    if subtree is None:
+
+        return "Unknown"
+
+    # REMOVE USED ATTRIBUTE
+    new_sample = (
+        sample[:attr_index]
+        + sample[attr_index + 1:]
+    )
+
+    new_attributes = (
+        attributes[:attr_index]
+        + attributes[attr_index + 1:]
+    )
+
+    return classify(
+        subtree,
+        new_attributes,
+        new_sample
+    )
+
+# =====================================================
+# RANDOM FOREST
+# =====================================================
+
+class RandomForest:
+
+    def __init__(self, n_trees=5):
+
+        self.n_trees = n_trees
+
+        self.trees = []
+
+    # TRAIN
+    def fit(self, dataset, attributes):
+
+        for _ in range(self.n_trees):
+
+            # Bootstrap sampling
+            sample_data = random.choices(
+                dataset,
+                k=len(dataset)
+            )
+
+            tree = build_tree(
+                sample_data,
+                attributes.copy()
+            )
+
+            self.trees.append(tree)
+
+    # PREDICT
+    def predict(self, sample, attributes):
+
+        predictions = []
+
+        for tree in self.trees:
+
+            prediction = classify(
+                tree,
+                attributes.copy(),
+                sample
+            )
+
+            predictions.append(prediction)
+
+        # Majority Voting
+        return max(
+            set(predictions),
+            key=predictions.count
+        )
+
+# =====================================================
+# TRAIN RANDOM FOREST
+# =====================================================
+
+forest = RandomForest(n_trees=5)
+
+forest.fit(dataset, attributes)
+
+# =====================================================
+# PREDICTIONS
+# =====================================================
+
+y_true = [row[-1] for row in dataset]
+
+y_pred = []
+
+for row in dataset:
+
+    sample = row[:-1]
+
+    prediction = forest.predict(
+        sample,
+        attributes
+    )
+
+    y_pred.append(prediction)
+
+# =====================================================
+# EVALUATION METRICS
+# =====================================================
+
+print("\nEVALUATION METRICS\n")
+
+print("Accuracy :",
+      accuracy_score(y_true, y_pred))
+
+print("Precision:",
+      precision_score(
+          y_true,
+          y_pred,
+          pos_label="Yes"
+      ))
+
+print("Recall   :",
+      recall_score(
+          y_true,
+          y_pred,
+          pos_label="Yes"
+      ))
+
+print("F1 Score :",
+      f1_score(
+          y_true,
+          y_pred,
+          pos_label="Yes"
+      ))
+
+print("\nConfusion Matrix")
+
+print(confusion_matrix(y_true, y_pred))
+
+print("\nClassification Report")
+
+print(classification_report(y_true, y_pred))
+
+# =====================================================
+# TEST NEW SAMPLE
+# =====================================================
+
+new_candidate = [
+
+    "Medium",
+    "Good",
+    "Medium",
+    "Medium",
+    "Positive"
+]
+
+result = forest.predict(
+    new_candidate,
+    attributes
+)
+
+print("\nPrediction:", result)
+""",
+    
+    "/xgb":"""
+import numpy as np
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+
+# =====================================================
+# DATASET
+# =====================================================
+
+X = np.array([
+
+    [1,2],[2,3],[3,1],[4,2],[2,4],
+    [3,3],[4,1],[1,5],[2,5],[3,4],
+    [4,3],[5,1],[6,2],[5,3],[6,1],
+    [2,6],[3,5],[4,4],[5,2],[6,3],
+    [7,1],[1,7],[2,7],[3,6],[4,5],
+    [5,4],[6,4],[7,2],[8,1],[1,8],
+    [2,8],[3,7],[4,6],[5,5],[6,5],
+    [7,3],[8,2],[9,1],[1,9],[2,9],
+    [3,8],[4,7],[5,6],[6,6],[7,4],
+    [8,3],[9,2],[10,1],[1,10],[2,10]
+
+])
+
+# TARGET VARIABLE
+# Rule:
+# if sum > 8 => class 1
+# else class 0
+
+y = []
+
+for row in X:
+
+    if row[0] + row[1] > 8:
+
+        y.append(1)
+
+    else:
+
+        y.append(0)
+
+y = np.array(y)
+
+# =====================================================
+# DECISION STUMP
+# =====================================================
+
+class DecisionStump:
+
+    # TRAIN
+    def fit(self, X, y):
+
+        n_samples, n_features = X.shape
+
+        best_error = float("inf")
+
+        # Try all features
+        for feature in range(n_features):
+
+            thresholds = np.unique(X[:, feature])
+
+            # Try all thresholds
+            for threshold in thresholds:
+
+                # Split data
+                left = y[
+                    X[:, feature] <= threshold
+                ]
+
+                right = y[
+                    X[:, feature] > threshold
+                ]
+
+                if len(left) == 0 or len(right) == 0:
+
+                    continue
+
+                # Average prediction
+                left_value = np.mean(left)
+
+                right_value = np.mean(right)
+
+                # Predict
+                predictions = np.where(
+
+                    X[:, feature] <= threshold,
+
+                    left_value,
+
+                    right_value
+                )
+
+                # Mean Squared Error
+                error = np.mean(
+                    (y - predictions) ** 2
+                )
+
+                # Best split
+                if error < best_error:
+
+                    best_error = error
+
+                    self.feature = feature
+
+                    self.threshold = threshold
+
+                    self.left_value = left_value
+
+                    self.right_value = right_value
+
+    # PREDICT
+    def predict(self, X):
+
+        return np.where(
+
+            X[:, self.feature] <= self.threshold,
+
+            self.left_value,
+
+            self.right_value
+        )
+
+# =====================================================
+# SIMPLE XGBOOST
+# =====================================================
+
+class SimpleXGBoost:
+
+    def __init__(self,
+                 n_estimators=15,
+                 learning_rate=0.2):
+
+        self.n_estimators = n_estimators
+
+        self.learning_rate = learning_rate
+
+        self.models = []
+
+    # TRAIN MODEL
+    def fit(self, X, y):
+
+        # Initial prediction
+        self.initial_prediction = np.mean(y)
+
+        predictions = np.full(
+            len(y),
+            self.initial_prediction
+        )
+
+        n_features = X.shape[1]
+
+        importance = np.zeros(n_features)
+
+        # Build weak learners
+        for _ in range(self.n_estimators):
+
+            # Residuals
+            residuals = y - predictions
+
+            # Train stump
+            stump = DecisionStump()
+
+            stump.fit(X, residuals)
+
+            # Predict residuals
+            update = stump.predict(X)
+
+            # Update predictions
+            predictions += (
+                self.learning_rate * update
+            )
+
+            # Save model
+            self.models.append(stump)
+
+            # Feature importance
+            importance[stump.feature] += 1
+
+        self.feature_importance = (
+            importance / self.n_estimators
+        )
+
+    # FINAL PREDICTION
+    def predict(self, X):
+
+        predictions = np.full(
+
+            X.shape[0],
+
+            self.initial_prediction
+        )
+
+        # Add all weak learners
+        for model in self.models:
+
+            predictions += (
+                self.learning_rate
+                * model.predict(X)
+            )
+
+        # Convert to binary class
+        return (predictions > 0.5).astype(int)
+
+# =====================================================
+# TRAIN MODEL
+# =====================================================
+
+model = SimpleXGBoost()
+
+model.fit(X, y)
+
+# Predictions
+y_pred = model.predict(X)
+
+# =====================================================
+# EVALUATION METRICS
+# =====================================================
+
+print("\nEVALUATION METRICS\n")
+
+print("Accuracy :",
+      accuracy_score(y, y_pred))
+
+print("Precision:",
+      precision_score(y, y_pred))
+
+print("Recall   :",
+      recall_score(y, y_pred))
+
+print("F1 Score :",
+      f1_score(y, y_pred))
+
+print("\nConfusion Matrix")
+
+print(confusion_matrix(y, y_pred))
+
+print("\nClassification Report")
+
+print(classification_report(y, y_pred))
+
+# =====================================================
+# FEATURE IMPORTANCE
+# =====================================================
+
+print("\nFEATURE IMPORTANCE\n")
+
+for i, score in enumerate(
+        model.feature_importance):
+
+    print(
+        "Feature",
+        i + 1,
+        ":",
+        round(score, 3)
+    )
+""",
+}
+
+# ================= RESPONSE FUNCTION =================
+
+def make_response(body,status="200 OK"):
+
+    response=f"""HTTP/1.1 {status}
+Content-Type:text/plain
+
+{body}
+"""
+
+    return response
+
+# ================= SERVER =================
+
+sock=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+
+sock.bind(("0.0.0.0",80))
+sock.listen(5)
+
+print("Server running...")
+
+# ================= MAIN LOOP =================
+
+while True:
+
+    conn,addr=sock.accept()
+
+    print("Client connected:",addr)
+
+    req=conn.recv(2048).decode()
+
+    try:
+        path=req.split(" ")[1]
+    except:
+        path="/"
+
+    print("Route:",path)
+
+    if path in ROUTES:
+        resp=make_response(ROUTES[path])
+    else:
+        resp=make_response("404 Route Not Found","404 NOT FOUND")
+
+    conn.send(resp.encode())
+
+    conn.close()
